@@ -1,12 +1,30 @@
 """Check the 1024px Hopper layouts and sampling schedules without weights or a GPU."""
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from budgetlatent.fast import layout as fast
+from budgetlatent.benchmark_hopper import measure
 from budgetlatent.tokenization import layout as ref
+
+
+def check_benchmark_noise():
+    noise = torch.randn(2, 64, 64, 128)
+    calls = []
+
+    def sample(batch_noise):
+        assert batch_noise is noise
+        calls.append(len(calls))
+        return len(calls)
+
+    with patch("budgetlatent.benchmark_hopper.torch.cuda") as cuda:
+        cuda.max_memory_allocated.return_value = 0
+        cuda.get_device_name.return_value = "test"
+        assert measure(sample, noise, repeats=3) == 4  # warm-up + three timed calls
+        assert cuda.synchronize.call_count == 4
 
 
 def check():
@@ -35,4 +53,5 @@ def check():
 
 
 if __name__ == "__main__":
+    check_benchmark_noise()
     check()

@@ -5,16 +5,18 @@ import time
 import torch
 
 
-def measure(sample, batch, repeats, device="cuda"):
+def measure(sample, noise, repeats):
+    """Reuse the same device-resident initial noise for warm-up and every measured batch."""
     if repeats < 1:
         raise ValueError("--benchmark-runs must be positive")
-    sample()  # compilation, graph capture and allocator warm-up
+    batch, device = len(noise), noise.device
+    sample(noise)  # compilation, graph capture and allocator warm-up
     torch.cuda.synchronize(device)
     torch.cuda.reset_peak_memory_stats(device)
     elapsed = []
     for i in range(repeats):
         start = time.perf_counter()
-        result = sample()
+        result = sample(noise)
         torch.cuda.synchronize(device)
         elapsed.append((time.perf_counter() - start) / batch)
         if i + 1 < repeats:

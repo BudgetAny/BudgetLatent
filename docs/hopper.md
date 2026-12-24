@@ -44,15 +44,17 @@ previews and the final image.
 `BP_GRID=64 python tests/test_hopper.py` checks token counts, tiling, fixed
 layout parity and the two schedules on CPU. For the two Distilled commands
 above, use an idle GPU. Both discard a full warm-up call and measure the median
-of five synchronized wall times, including final decode, excluding loading,
-text encoding, projection and PNG writing. Peak memory is PyTorch allocated
+of five synchronized wall times, including final decode. Both modes generate
+initial noise once from the same seed and copy it to the GPU before timing.
+Loading, text encoding, projection and PNG writing are excluded. Peak memory is PyTorch allocated
 memory during sampling. On one GH200, batch 1, seed 42, 409 image tokens:
 
 | Backend | ms/image | Peak GiB |
 | --- | ---: | ---: |
-| `--fast` | 174.8 | 8.98 |
-| `--hopper` | 68.2 | 7.81 |
+| `--fast` | 116.7 | 8.98 |
+| `--hopper` | 67.7 | 7.81 |
 
-The two saved 8-bit RGB images had PSNR 29.51 dB. Different accumulation
-orders and BF16 rounding affect layout selection. These observations cover
-one prompt, not an estimate of population quality or throughput at other sizes.
+The two saved 8-bit RGB images had PSNR 27.18 dB in this run. `--fast` tunes
+kernel selection at startup, so numbers and outputs can vary across processes.
+Different accumulation orders and BF16 rounding can also affect layout selection.
+These observations cover one prompt and one batch size.

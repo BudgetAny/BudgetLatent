@@ -105,7 +105,7 @@ def main():
     from budgetlatent.encoders.text import text_encoder
     from budgetlatent.encoders.vae import Flux2VAE
     from budgetlatent.inference.fast import apply_settings, settings, warmup
-    from budgetlatent.inference.sampling import encode_prompts, sample, to_uint8
+    from budgetlatent.inference.sampling import encode_prompts, initial_noise, sample, to_uint8
     from budgetlatent.models.families import family_of
     from budgetlatent.models.refs import encode_images, prepare_images
     from budgetlatent.models.weights import checkpoint_family, checkpoint_template, klein_dir, load_model, resolve_checkpoint
@@ -154,13 +154,12 @@ def main():
     refs = None
     if a.hopper:
         from budgetlatent.fast import BudgetLatentRunner
-        from budgetlatent.inference.sampling import initial_noise
         runner = BudgetLatentRunner(ckpt if fam.guided else None, None if fam.guided else ckpt, root, device)
         runner.activate(family)
         condition = runner.prepare_condition(ctx, empty, fam.guided)
-        noise = initial_noise(len(a.prompts), seed=a.seed, device=device)
+        channels = 128
 
-        def run(budget):
+        def run(budget, noise):
             return runner.generate(condition, noise, budget=budget, pooled=a.pooled)
     else:
         vae = Flux2VAE(root, device)
@@ -174,15 +173,22 @@ def main():
         if device.type == "cuda" and (a.fast or blas):
             warmup(model, vae, cond, uncond, a.budget, relayout_every=a.relayout_every, blas=blas, **kw)
 
-        def run(budget):
-            return sample(model, vae, cond, uncond, budget=budget, steps=a.steps, relayout_every=a.relayout_every, **kw)
+        channels = model.in_channels
 
+        def run(budget, noise):
+            return sample(model, vae, cond, uncond, budget=budget, steps=a.steps, noise=noise,
+                          relayout_every=a.relayout_every, **kw)
+
+    # Exclude both CPU random generation and host-to-device transfer for every timed backend.
+    noise = None
+    if a.benchmark_runs or a.hopper:
+        noise = initial_noise(len(a.prompts), channels=channels, seed=a.seed, device=device)
     for budget in a.budget:
         if a.benchmark_runs:
             from budgetlatent.benchmark_hopper import measure
-            res = measure(lambda: run(budget), len(a.prompts), a.benchmark_runs)
+            res = measure(lambda batch_noise: run(budget, batch_noise), noise, a.benchmark_runs)
         else:
-            res = run(budget)
+            res = run(budget, noise)
         imgs = to_uint8(res["image"])
         over = overlay(res["image"], res["layout"] or dense_layout(len(a.prompts), device)).cpu() if a.overlay else None
         for k in range(len(a.prompts)):
