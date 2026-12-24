@@ -78,6 +78,9 @@ def main():
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--fp32", action="store_true", help="fp32 weights and compute (exact, slow, 2x the memory)")
     ap.add_argument("--compile", action="store_true", help="torch.compile the blocks: worth it for many images, not for one")
+    ap.add_argument("--hopper", action="store_true", help="Hopper FLUX.2 [klein] 4B text-to-image (BP_GRID=64)")
+    ap.add_argument("--pooled", action="store_true", help="share the token budget across prompts (--hopper)")
+    ap.add_argument("--benchmark-runs", type=int, help="warm up and time N sampler calls on CUDA")
     ap.add_argument("--fast", action="store_true", help="--compile, plus a compiled layout builder, compiled bf16 layout "
                                                         "previews, an NCHW VAE, fused FLUX 3 projections and each budget's "
                                                         "matmul library by timing (fast.py): for many images; compiling takes minutes")
@@ -94,7 +97,9 @@ def main():
     from budgetlatent.inference import fast as F
     F.add_arguments(ap)
     a = ap.parse_args()
-    a.final_decode = a.final_decode or ("bf16" if a.fast else "fp32")
+    a.final_decode = a.final_decode or ("bf16" if a.fast or a.hopper else "fp32")
+    if a.pooled and not a.hopper:
+        ap.error("--pooled requires --hopper")
     from PIL import Image
 
     from budgetlatent.encoders.text import text_encoder
@@ -110,9 +115,23 @@ def main():
     except (OSError, ValueError) as e:
         ap.error(f"--ref: {e}")
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    if a.benchmark_runs is not None and (a.benchmark_runs < 1 or device.type != "cuda"):
+        ap.error("--benchmark-runs requires CUDA and a positive repeat count")
+    if a.hopper:
+        if not a.ckpt or GRID != 64 or images or device.type != "cuda" or torch.cuda.get_device_capability() != (9, 0):
+            ap.error("--hopper requires a Hopper GPU, BP_GRID=64 and --ckpt for text-to-image without --ref")
+        if (a.fast or a.compile or a.fp32 or a.deterministic or a.text_tokens != "512" or a.final_decode != "bf16"
+                or a.layout_source != "pixel" or a.relayout_until != "family" or any(getattr(a, key, None) is not None
+                for key in ("relayout_every", "preview_px", "fuse", "blas", "text_cache", "preview_decoder",
+                            "compile_layout", "attention"))):
+            ap.error("--hopper uses the default FLUX.2 sampler settings and BF16 decode; omit other tuning flags")
     amp = not a.fp32 and device.type == "cuda"
     ckpt = resolve_checkpoint(a.ckpt)
     family = a.family or checkpoint_family(ckpt)
+    if a.hopper:
+        fam = family_of(family)
+        if family not in ("flux2", "flux2_distilled") or a.steps not in (None, fam.steps) or a.cfg not in (None, fam.guidance):
+            ap.error("--hopper supports FLUX.2 [klein] Base and Distilled with their default steps and guidance")
     if family_of(family).flow_map and a.cfg not in (None, 1.0):
         ap.error(f"--cfg {a.cfg}: {family_of(family).label} is a flow map and samples without guidance (cfg 1.0)")
     root = klein_dir(a.weights or family_of(family).repo)
@@ -120,27 +139,50 @@ def main():
                         template=a.template or checkpoint_template(ckpt, family=family))
     fam = family_of(family)
     trunk_cfg = {"image_cond": True} if images and fam.arch == "flux3" else None     # FLUX 3's reference branch
-    model = load_model(ckpt, root, device, dtype=torch.bfloat16 if amp else None, family=family,
-                       trunk_cfg=trunk_cfg).eval().requires_grad_(False)
     a.steps, a.cfg = a.steps or fam.steps, fam.guidance if a.cfg is None else a.cfg
-    cond, uncond, lens = encode_prompts(text, model, a.prompts, amp, uncond=a.cfg != 1.0,   # (no guidance: no empty prompt)
-                                        text_tokens=a.text_tokens)
+    if a.hopper:
+        ctx = text.encode(a.prompts)[0]
+        empty = text.encode([""])[0] if fam.guided else None
+    else:
+        model = load_model(ckpt, root, device, dtype=torch.bfloat16 if amp else None, family=family,
+                           trunk_cfg=trunk_cfg).eval().requires_grad_(False)
+        cond, uncond, lens = encode_prompts(text, model, a.prompts, amp, uncond=a.cfg != 1.0, text_tokens=a.text_tokens)
     del text
     gc.collect()                                                    # (the encoder's modules hold reference cycles)
     torch.cuda.empty_cache()
-    vae = Flux2VAE(root, device)
-    refs = encode_images(images, vae, family) if images else None
-    blas = apply_settings(model, vae, settings(a)) if device.type == "cuda" else None
     os.makedirs(a.out, exist_ok=True)
-    kw = dict(cfg=a.cfg, relayout_until=a.relayout_until, layout_source=a.layout_source, preview_px=a.preview_px, seed=a.seed,
-              amp=amp, final_decode=a.final_decode, **lens)
-    if refs is not None:
-        kw["refs"] = refs
-        blas = None                         # (with references the sampler keeps the global matmul library: no timed table)
-    if device.type == "cuda" and (a.fast or blas):                  # compile every budget first (and time its matmul library)
-        warmup(model, vae, cond, uncond, a.budget, relayout_every=a.relayout_every, blas=blas, **kw)
+    refs = None
+    if a.hopper:
+        from budgetlatent.fast import BudgetLatentRunner
+        from budgetlatent.inference.sampling import initial_noise
+        runner = BudgetLatentRunner(ckpt if fam.guided else None, None if fam.guided else ckpt, root, device)
+        runner.activate(family)
+        condition = runner.prepare_condition(ctx, empty, fam.guided)
+        noise = initial_noise(len(a.prompts), seed=a.seed, device=device)
+
+        def run(budget):
+            return runner.generate(condition, noise, budget=budget, pooled=a.pooled)
+    else:
+        vae = Flux2VAE(root, device)
+        refs = encode_images(images, vae, family) if images else None
+        blas = apply_settings(model, vae, settings(a)) if device.type == "cuda" else None
+        kw = dict(cfg=a.cfg, relayout_until=a.relayout_until, layout_source=a.layout_source, preview_px=a.preview_px,
+                  seed=a.seed, amp=amp, final_decode=a.final_decode, **lens)
+        if refs is not None:
+            kw["refs"] = refs
+            blas = None
+        if device.type == "cuda" and (a.fast or blas):
+            warmup(model, vae, cond, uncond, a.budget, relayout_every=a.relayout_every, blas=blas, **kw)
+
+        def run(budget):
+            return sample(model, vae, cond, uncond, budget=budget, steps=a.steps, relayout_every=a.relayout_every, **kw)
+
     for budget in a.budget:
-        res = sample(model, vae, cond, uncond, budget=budget, steps=a.steps, relayout_every=a.relayout_every, **kw)
+        if a.benchmark_runs:
+            from budgetlatent.benchmark_hopper import measure
+            res = measure(lambda: run(budget), len(a.prompts), a.benchmark_runs)
+        else:
+            res = run(budget)
         imgs = to_uint8(res["image"])
         over = overlay(res["image"], res["layout"] or dense_layout(len(a.prompts), device)).cpu() if a.overlay else None
         for k in range(len(a.prompts)):
