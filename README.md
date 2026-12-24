@@ -66,6 +66,7 @@ python scripts/fetch_weights.py --family flux3_distilled   # FLUX 3 Image Klein 
 
 - `--budget`: one or more fractions of the image tokens (1.0 = all 4,096 tokens at 1024 x 1024, 0.1 = 10 %).
 - `--fast`: compiles the model and tunes its kernels for every budget; worth it for more than a few images.
+- `--hopper`: optional sm_90 text-to-image inference for FLUX.2 [klein] 4B Base and Distilled at 1024 px. See [setup, supported options and benchmarks](docs/hopper.md).
 - `BP_GRID=64`: needed for the 1024 x 1024 models.
 - `--deterministic`: the same image for a seed in every run (50-step models), at a small cost in speed.
 
