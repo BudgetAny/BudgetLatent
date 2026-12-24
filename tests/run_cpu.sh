@@ -14,6 +14,7 @@ step "3/11 FLUX.2 [klein] 4B (step-distilled): the family table, metadata detect
 step "4/11 FLUX 3 Image Klein (step-distilled, a flow map): the family table, t_ref through the trunk and the model, conversion, detection, its 16-step schedule, the no-guidance sampler"; $PY tests/test_units_flux3_distilled.py
 step "5/11 everything the grid size touches, every family, at 512 x 512 (32 x 32 cells)"; BP_GRID=32 $PY tests/test_grid.py
 step "6/11 ... and at 1024 x 1024 (64 x 64 cells)"; BP_GRID=64 $PY tests/test_grid.py
+BP_GRID=64 $PY tests/test_hopper.py
 step "7/11 the stage-1 trainer end to end on tiny FLUX.2 and FLUX 3 trunks"; BP_GRID=32 $PY tests/test_train_smoke.py
 step "8/11 every script imports and parses its arguments"; $PY tests/test_scripts.py
 step "9/11 the fast path: fused FLUX 3 projections, the matmul library per shape, FLUX 3 Image Klein Base's text-mode blocks once per sample"; $PY tests/test_units_fast.py

@@ -1,0 +1,5 @@
+# Use a matching CUDA build of torch and Triton. Tested with NVIDIA 26.10.
+triton>=3.4,<4
+flash-attn-4==4.0.0b24
+quack-kernels==0.6.2
+nvidia-cutlass-dsl==4.8.0
