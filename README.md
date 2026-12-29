@@ -140,7 +140,8 @@ about 11 GiB more.
 ![The same prompt and seed at 100, 50, 30 and 20 % of the tokens](docs/assets/panorama_canyon.jpg)
 
 ```bash
-python scripts/inference/sample_panorama.py --prompts "a quiet alpine lake at dawn, a wooden pier" --budget 1.0 0.5 0.2
+python scripts/inference/sample_panorama.py --budget 1.0 0.5 0.2 \
+    --prompts "a quiet alpine lake at dawn, a wooden pier"
 ```
 
 or from Python:
@@ -149,7 +150,8 @@ or from Python:
 from budgetlatent.panorama import PanoramaPipeline
 
 pipe = PanoramaPipeline.from_pretrained()
-pipe("a quiet alpine lake at dawn, a wooden pier", budget=0.3, seed=7).save("lake.png")
+prompt = "a quiet alpine lake at dawn, a wooden pier"
+pipe(prompt, budget=0.3, seed=7).save("lake.png")
 ```
 
 - `--budget`: one or more shares of the 20,200 tokens, from 1.0 down to 0.1.
