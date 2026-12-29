@@ -27,3 +27,6 @@ data = ["torchvision>=0.24", "pyarrow>=20"]
 
 [tool.setuptools.packages.find]
 include = ["budgetlatent*"]
+
+[tool.setuptools.package-data]
+"budgetlatent.panorama" = ["LICENSE-IRIS-360.md"]

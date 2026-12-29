@@ -16,6 +16,8 @@ The package layout, one subpackage per role:
     inference/     sampling, fast, validate   the sampler (50 guided steps; FLUX.2 [klein] 4B: 4 unguided steps; FLUX 3
                                               Image Klein: 16 unguided flow-map steps), the speed settings, the fixed
                                               validation suite
+    panorama/      layout, modules, model,    360-degree panoramas with Iris-360 dev, self-contained: PanoramaPipeline makes
+                   sampling, pipeline         a 3200 x 1600 panorama from a prompt at any budget
     training/      data, stage1, trainlib,    the chunked data, a stage-1 step's preparation, what the trainers share,
                    dmd                        the optional DMD2 + GAN stage (FLUX.2)
 

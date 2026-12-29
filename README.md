@@ -22,7 +22,8 @@
 [FLUX 3 Image Klein](https://huggingface.co/black-forest-labs/flux-3-image-klein) so that one checkpoint runs at any
 token budget: a quadtree merges flat regions of the latent into coarser tokens, the transformer runs on the shorter
 sequence, and small refiners restore the detail. Editing, multiple references and (FLUX 3) layout boxes work at every
-budget too.
+budget too. With [Iris-360 dev](https://huggingface.co/speridlabs/iris-360) it also makes
+[360° panoramas](#360-panoramas-iris-360-dev).
 
 > **Unofficial, open-source implementation.** BudgetLatent is part of [BudgetAny](https://budgetany.github.io/) and is based
 > on the method of [BudgetPix: Compute-Adaptive Tokenization for Pixel-Space Image Diffusion](https://arxiv.org/abs/2610.12307)
@@ -31,6 +32,7 @@ budget too.
 
 ## 🔥 News
 
+- **Dec 2026:** 360° panoramas at any token budget: BudgetLatent-Iris-360-dev makes a 3200 x 1600 panorama up to 4.8x faster ([usage](#360-panoramas-iris-360-dev), [weights](https://huggingface.co/BudgetAny/BudgetLatent-Iris-360-dev)).
 - **Nov 2026:** BudgetLatent is released: code and weights for FLUX.2 [klein] 4B Base, FLUX.2 [klein] 4B, FLUX 3 Image Klein Base and FLUX 3 Image Klein, each at any token budget, with editing, multiple references and layout boxes ([project page and video](https://budgetany.github.io/budgetlatent/), [models](https://huggingface.co/BudgetAny)).
 - **Nov 2026:** BudgetLatent joins [BudgetAny](https://budgetany.github.io/), next to [BudgetPix](https://github.com/BudgetAny/BudgetPix) and [Budget3D](https://github.com/BudgetAny/Budget3D).
 
@@ -42,10 +44,11 @@ budget too.
 | BudgetLatent-FLUX.2-klein-4B | [FLUX.2 [klein] 4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B) (step-distilled) | 4 steps, no guidance | Apache-2.0 | 🤗 [BudgetAny/BudgetLatent-FLUX.2-klein-4B](https://huggingface.co/BudgetAny/BudgetLatent-FLUX.2-klein-4B) |
 | BudgetLatent-FLUX-3-Image-Klein-Base | [FLUX 3 Image Klein Base](https://huggingface.co/black-forest-labs/flux-3-image-klein-base) | 50 steps, guidance 3.5 | FLUX Kommunity License (non-commercial use of the model; see [its terms](https://huggingface.co/black-forest-labs/flux-3-image-klein-base/blob/main/LICENSE.md)) | 🤗 [BudgetAny/BudgetLatent-FLUX-3-Image-Klein-Base](https://huggingface.co/BudgetAny/BudgetLatent-FLUX-3-Image-Klein-Base) |
 | BudgetLatent-FLUX-3-Image-Klein | [FLUX 3 Image Klein](https://huggingface.co/black-forest-labs/flux-3-image-klein) (step-distilled) | 16 steps, no guidance | FLUX Kommunity License (non-commercial use of the model; see [its terms](https://huggingface.co/black-forest-labs/flux-3-image-klein/blob/main/LICENSE.md)) | 🤗 [BudgetAny/BudgetLatent-FLUX-3-Image-Klein](https://huggingface.co/BudgetAny/BudgetLatent-FLUX-3-Image-Klein) |
+| BudgetLatent-Iris-360-dev (panoramas) | [Iris-360 dev](https://huggingface.co/speridlabs/iris-360) | 50 steps, no guidance | Iris 360 DEV Noncommercial and FLUX Non-Commercial licenses (non-commercial use only; see [License](#-license)) | 🤗 [BudgetAny/BudgetLatent-Iris-360-dev](https://huggingface.co/BudgetAny/BudgetLatent-Iris-360-dev) |
 
-Each repository holds one file, `budgetlatent.safetensors`; pass the repository id as `--ckpt`. The file records its
-model family, so the scripts pick the right sampler. The token layout is chosen from the noise and refreshed during
-sampling from a small decoded preview.
+Each repository holds the weights in one file, `budgetlatent.safetensors`; pass the repository id as `--ckpt`. The file
+records its model family, so the scripts pick the right sampler; the panorama model has [its own script](#360-panoramas-iris-360-dev).
+The token layout is chosen from the noise and refreshed during sampling from a small decoded preview.
 
 ## 🚀 Usage
 
@@ -127,6 +130,42 @@ BP_GRID=64 python scripts/inference/sample.py --ckpt BudgetAny/BudgetLatent-FLUX
 
 `balloons_caption.txt` is the `"prompt"` of BFL's `examples/distilled/balloons.json`.
 
+#### 360° panoramas (Iris-360 dev)
+
+A prompt becomes a 3200 x 1600 equirectangular panorama. The first run downloads the weights (18 GB) and the text encoder
+and image decoder of [Iris-360](https://huggingface.co/speridlabs/iris-360) (17 GB). The script peaks at 45 GiB of GPU
+memory, so it needs a card with more than 48 GB; from Python, the text encoder stays loaded for the next prompt and takes
+about 11 GiB more.
+
+![The same prompt and seed at 100, 50, 30 and 20 % of the tokens](docs/assets/panorama_canyon.jpg)
+
+```bash
+python scripts/inference/sample_panorama.py --prompts "a quiet alpine lake at dawn, a wooden pier" --budget 1.0 0.5 0.2
+```
+
+or from Python:
+
+```python
+from budgetlatent.panorama import PanoramaPipeline
+
+pipe = PanoramaPipeline.from_pretrained()
+pipe("a quiet alpine lake at dawn, a wooden pier", budget=0.3, seed=7).save("lake.png")
+```
+
+- `--budget`: one or more shares of the 20,200 tokens, from 1.0 down to 0.1.
+- `--fast`: compiles the model; worth it for more than a few panoramas.
+- `--overlay`: also saves every panorama with its token layout.
+- Long prompts work best: say what the place is, then what is ahead, to the right, behind, to the left, overhead and
+  underfoot. [Iris-360](https://huggingface.co/speridlabs/iris-360#prompts) shows how, and its own pipeline can write such
+  a prompt from a short one.
+
+Time per panorama, from the prompt to the picture (`--fast`, one RTX PRO 6000, 50 steps at every budget):
+
+| Budget | Iris-360 dev | 90 % | 80 % | 70 % | 60 % | 50 % | 40 % | 30 % | 20 % |
+|---|---|---|---|---|---|---|---|---|---|
+| Time | 75.9 s | 67.4 s | 58.6 s | 50.2 s | 42.5 s | 35.1 s | 28.3 s | 22.1 s | 15.8 s |
+| Speed-up | 1.0x | 1.1x | 1.3x | 1.5x | 1.8x | 2.2x | 2.7x | 3.4x | 4.8x |
+
 #### Gallery and benchmark
 
 ```bash
@@ -168,9 +207,10 @@ budgetlatent/
   inference/sampling.py         the sampler at a token budget (guided; the step-distilled models without guidance)
   inference/fast.py             the speed settings behind --fast
   inference/validate.py         the fixed validation gallery
+  panorama/                     360° panoramas with Iris-360 dev: layouts, model, sampler and pipeline
   training/                     data chunks, a stage-1 step, the shared trainer pieces, the optional DMD2 + GAN stage
 scripts/fetch_weights.py        the released weights into the Hugging Face cache
-scripts/inference/              sample.py, gallery.py, bench.py
+scripts/inference/              sample.py, sample_panorama.py, gallery.py, bench.py
 scripts/train/                  train.py (stage 1: FLUX.2 [klein] 4B Base and FLUX 3 Image Klein Base), train_dmd.py (stage 2, FLUX.2)
 scripts/data/                   the training mix, its latents
 configs/                        flux2_512.yaml, flux2_1024.yaml, flux3_512.yaml, flux3_1024.yaml
@@ -198,15 +238,22 @@ come with their own licenses: [FLUX.2 [klein] 4B Base](https://huggingface.co/bl
 under Apache-2.0; [FLUX 3 Image Klein Base](https://huggingface.co/black-forest-labs/flux-3-image-klein-base) and
 [FLUX 3 Image Klein](https://huggingface.co/black-forest-labs/flux-3-image-klein)
 are under Black Forest Labs' FLUX Kommunity License (non-commercial use of the model; see [its terms](https://huggingface.co/black-forest-labs/flux-3-image-klein-base/blob/main/LICENSE.md)).
+[Iris-360 dev](https://huggingface.co/speridlabs/iris-360) is under the
+[Iris 360 DEV Noncommercial Open Weights License](https://huggingface.co/speridlabs/iris-360/blob/main/LICENSE.md) and, as a
+fine-tuned FLUX.2 [klein] 9B Base, the [FLUX Non-Commercial License](https://huggingface.co/speridlabs/iris-360/blob/main/LICENSE-FLUX.md).
 BudgetLatent weights derived from a base model follow that model's license.
 
-BudgetLatent is not affiliated with or endorsed by Black Forest Labs.
+One file of the code is not under MIT: [`budgetlatent/panorama/iris360.py`](budgetlatent/panorama/iris360.py) follows Sperid
+Labs' pipeline and is under [their license](budgetlatent/panorama/LICENSE-IRIS-360.md) (non-commercial use only).
+
+BudgetLatent is not affiliated with or endorsed by Black Forest Labs or Sperid Labs.
 
 ## 🙏 Acknowledgements
 
 BudgetLatent builds on [FLUX.2 [klein]](https://github.com/black-forest-labs/flux2) and [FLUX 3 Image Klein](https://github.com/black-forest-labs/flux-3-image-klein)
 by Black Forest Labs, whose released weights (FLUX.2 [klein] 4B Base, FLUX.2 [klein] 4B, FLUX 3 Image Klein Base and
 FLUX 3 Image Klein) are the starting point of every run, whose code is the reference of the parity checks, and whose
-examples are the editing and layout cases above.
+examples are the editing and layout cases above. The panorama model builds on [Iris-360](https://github.com/speridlabs/iris-360)
+by Sperid Labs.
 
 We acknowledge the compute support of the Health Care Engineering Systems Center within the Coordinated Science Lab at UIUC.

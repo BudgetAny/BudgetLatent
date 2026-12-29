@@ -29,6 +29,10 @@ Third-party code and weights (each under its own license; not part of this repos
 * FLUX 3 Image Klein Base (black-forest-labs/flux-3-image-klein-base) and FLUX 3 Image Klein
   (black-forest-labs/flux-3-image-klein) are downloaded from Hugging Face at run time and are released under Black
   Forest Labs' FLUX Kommunity License (non-commercial use).
+* Iris-360 dev (speridlabs/iris-360) is downloaded from Hugging Face at run time and is released under the Iris 360 DEV
+  Noncommercial Open Weights License Agreement and the FLUX Non-Commercial License (non-commercial use only).
+  budgetlatent/panorama/iris360.py re-implements two parts of its pipeline and is under the former license
+  (budgetlatent/panorama/LICENSE-IRIS-360.md), not under the MIT License above.
 * The files these repositories ship (VAEs, text encoders) come with the licenses stated there.
 * BudgetLatent weights fine-tuned from one of these models are distributed under the license of that model.
 * Black Forest Labs' reference implementations (github.com/black-forest-labs/flux2 and flux-3-image-klein, Apache

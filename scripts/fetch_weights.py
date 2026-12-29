@@ -5,6 +5,7 @@
     python scripts/fetch_weights.py --family flux3     # FLUX 3 Image Klein Base, ~32 GB (the fp8 / nvfp4 variants are skipped)
     python scripts/fetch_weights.py --family flux3_distilled   # FLUX 3 Image Klein (step-distilled), ~32 GB, the same files of that release
     python scripts/fetch_weights.py --family flux3 --budgetlatent      # + the BudgetLatent weights of the family
+    python scripts/fetch_weights.py --family iris360   # panoramas: BudgetLatent-Iris-360-dev and Iris-360's text encoder and VAE, ~35 GB
 
 FLUX.2 [klein] 4B Base and 4B are public (Apache-2.0, not gated), so those downloads are anonymous.  FLUX 3 Image Klein Base and FLUX 3
 Image Klein are gated under BFL's FLUX Kommunity License (non-commercial): accept it on each model page and log in
@@ -38,12 +39,16 @@ def size_gb(path):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--family", default="flux2", choices=sorted(PATTERNS))
+    ap.add_argument("--family", default="flux2", choices=[*sorted(PATTERNS), "iris360"])
     ap.add_argument("--repo", default=None, help="default: the family's released repository")
     ap.add_argument("--skip_diffusers_transformer", action="store_true",
                     help="skip transformer/ (only the parity tests in tests/ read it, as the second reference)")
     ap.add_argument("--budgetlatent", action="store_true", help="also download the family's BudgetLatent weights")
     a = ap.parse_args()
+    if a.family == "iris360":
+        from budgetlatent.panorama.pipeline import fetch
+        print("[fetch]", *fetch(), sep="\n  ", flush=True)
+        return
     from huggingface_hub import hf_hub_download, snapshot_download
 
     from budgetlatent.models.families import BUDGETLATENT_FILE, BUDGETLATENT_REPOS, FAMILIES

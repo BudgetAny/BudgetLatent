@@ -130,6 +130,8 @@ def checkpoint_family(path, default=DEFAULT_FAMILY):
     ref_time_in is never flux3_distilled by its names."""
     meta = checkpoint_meta(path)
     recorded = meta.get("family") or ("flux3" if str(meta.get("format", "")).startswith("budgetpix_flux3") else None)
+    if recorded == "iris360":
+        raise SystemExit(f"{path} is the panorama model: use scripts/inference/sample_panorama.py")
     if recorded == "flux3":
         return "flux3_distilled" if any(k in FLOW_MAP_KEYS for k in _names(path)) else "flux3"
     if recorded:
